@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forum - ForumApp</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+        }
+        .navbar {
+            background: white;
+            padding: 15px 0;
+            box-shadow: 0 2px 10px rgba(0,0,0,.1);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .nav-content {
+            max-width: 800px;
+            margin: auto;
+            padding: 0 20px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .logo {
+            font-size: 24px;
+            font-weight: bold;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .logout-btn {
+            background: #f44336;
+            border: none;
+            padding: 8px 15px;
+            color: #fff;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .container {
+            max-width: 800px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+        .create-post {
+            background: white;
+            padding: 25px;
+            border-radius: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,.1);
+            margin-bottom: 30px;
+        }
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            min-height: 90px;
+        }
+        .btn-primary {
+            width: 100%;
+            margin-top: 12px;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        .posts-container { display: flex; flex-direction: column; gap: 20px; }
+        .post {
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,.1);
+        }
+        .post-image { width: 100%; border-radius: 10px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar">
+        <div class="nav-content">
+            <div class="logo">🌟 ForumApp</div>
+            <div>
+                <span id="current-user-email"></span>
+                <button class="logout-btn" onclick="handleLogout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="create-post">
+            <h2>📝 Buat Postingan</h2>
+            <form onsubmit="handleCreatePost(event)">
+                <textarea id="post-caption" placeholder="Apa yang kamu pikirkan?" required></textarea>
+                <input type="file" id="post-image" accept="image/*"><br><br>
+                <button type="submit" class="btn-primary" id="post-btn">Posting</button>
+            </form>
+        </div>
+
+        <div id="posts-container" class="posts-container">
+            <div style="text-align:center;color:#888;">Memuat postingan...</div>
+        </div>
+    </div>
+
+<script>
+   const SUPABASE_URL = 'https://viayyxjemqispgbgucsj.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZpYXl5eGplbXFpc3BnYmd1Y3NqIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTMzNDQwOSwiZXhwIjoyMDgwOTEwNDA5fQ.o_vh_W7MFErT7m8FEvFTmaW6W-ReNxdOlnusAjdT6f8';
+
+    // FIX: gunakan client (bukan supabase)
+    const client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentUser = null;
+
+    // ------------------------
+    // AUTH CHECK
+    // ------------------------
+    async function checkAuth() {
+        const { data } = await client.auth.getSession();
+
+        if (!data.session) {
+            window.location.href = "index.html";
+            return;
+        }
+
+        currentUser = data.session.user;
+        document.getElementById("current-user-email").textContent = currentUser.email;
+
+        loadPosts();
+    }
+
+    // ------------------------
+    // LOGOUT
+    // ------------------------
+    async function handleLogout() {
+        await client.auth.signOut();
+        window.location.href = "index.html";
+    }
+
+    // ------------------------
+    // CREATE POST
+    // ------------------------
+    async function handleCreatePost(e) {
+        e.preventDefault();
+
+        const btn = document.getElementById("post-btn");
+        btn.disabled = true;
+        btn.textContent = "Memposting...";
+
+        const caption = document.getElementById("post-caption").value;
+        const imageFile = document.getElementById("post-image").files[0];
+
+        let imageUrl = null;
+
+        if (imageFile) {
+            const fileName = `${Date.now()}_${imageFile.name}`;
+
+            // Upload to Supabase Storage
+            const { error: uploadError } = await client.storage
+                .from("post-images")
+                .upload(fileName, imageFile);
+
+            if (uploadError) {
+                alert("Gagal upload gambar: " + uploadError.message);
+                btn.disabled = false;
+                btn.textContent = "Posting";
+                return;
+            }
+
+            const { data } = client.storage.from("post-images").getPublicUrl(fileName);
+            imageUrl = data.publicUrl;
+        }
+
+        const { error } = await client
+            .from("posts")
+            .insert([
+                {
+                    user_id: currentUser.id,
+                    user_email: currentUser.email,
+                    caption: caption,
+                    image_url: imageUrl
+                }
+            ]);
+
+        if (error) {
+            alert("Gagal membuat postingan: " + error.message);
+        } else {
+            document.getElementById("post-caption").value = "";
+            document.getElementById("post-image").value = "";
+            loadPosts();
+        }
+
+        btn.disabled = false;
+        btn.textContent = "Posting";
+    }
+
+    // ------------------------
+    // LOAD POSTS
+    // ------------------------
+    async function loadPosts() {
+        const container = document.getElementById("posts-container");
+
+        const { data: posts, error } = await client
+            .from("posts")
+            .select("*")
+            .order("created_at", { ascending: false });
+
+        if (error) {
+            container.innerHTML = "<p>Error memuat postingan</p>";
+            return;
+        }
+
+        if (!posts.length) {
+            container.innerHTML = `
+                <div style="text-align:center;color:#777;padding:40px;">
+                    Belum ada postingan
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = "";
+
+        posts.forEach(post => {
+            const el = document.createElement("div");
+            el.className = "post";
+
+            el.innerHTML = `
+                <h3>${post.user_email}</h3>
+                <p>${escapeHtml(post.caption)}</p>
+                ${post.image_url ? `<img src="${post.image_url}" class="post-image">` : ""}
+            `;
+
+            container.appendChild(el);
+        });
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    checkAuth();
+</script>
+
+</body>
+</html>
